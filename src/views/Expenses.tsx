@@ -51,7 +51,7 @@ function EntryLine({ e, onChange, onDelete }: { e: Entry; onChange: (p: Partial<
   );
 }
 
-export default function Expenses() {
+export default function Expenses({ onStatement }: { onStatement: (f: File | undefined) => void }) {
   const { data, month, addEntry, update, toast } = useApp();
   const m = typeof month === 'number' ? month : Number(todayIso().slice(0, 7).replace('-', ''));
   const curKey = Number(todayIso().slice(0, 7).replace('-', ''));
@@ -76,6 +76,10 @@ export default function Expenses() {
   const [confirmDel, setConfirmDel] = useState<FixedCost | null>(null);
   const amtRef = useRef<HTMLInputElement>(null);
   const quickRef = useRef<HTMLDivElement>(null);
+  const stmtRef = useRef<HTMLInputElement>(null);
+  const [undo, setUndo] = useState(false);
+  // 가장 최근에 계좌 내역으로 넣은 묶음 (통째로 되돌릴 수 있게)
+  const lastBatch = useMemo(() => { const b = [...data.entries].reverse().find((e) => e.bank)?.bank!.batch; return b ? data.entries.filter((e) => e.bank?.batch === b) : []; }, [data.entries]);
 
   useEffect(() => { setDate(defDate); }, [m]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const g = groups.find((x) => x.name === group) ?? groups[0]; setGroup(g.name); if (!g.items.includes(item)) setItem(g.items[0]); if (kind === '수입') setCostType('변동'); }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -198,6 +202,17 @@ export default function Expenses() {
 
       <div className="exp-layout">
         <div>
+          <div className="card stmt-card">
+            <span className="stmt-ic"><Icon name="bank" size={22} /></span>
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <div className="card-t">계좌 내역으로 한 번에 기입</div>
+              <div className="card-d">은행에서 받은 거래내역 엑셀·PDF를 올리면 출금만 골라 분류별로 넣어요. 파일은 이 컴퓨터 밖으로 나가지 않아요.</div>
+              {lastBatch.length > 0 && <button className="stmt-undo" onClick={() => setUndo(true)}>최근에 넣은 {lastBatch.length}건 되돌리기</button>}
+            </div>
+            <button className="btn primary" onClick={() => stmtRef.current?.click()}><Icon name="upload" size={16} />거래내역 올리기</button>
+            <input ref={stmtRef} type="file" accept=".xlsx,.xlsm,.xls,.csv,.pdf" hidden onChange={(e) => { onStatement(e.target.files?.[0]); e.target.value = ''; }} />
+          </div>
+
           <motion.div ref={quickRef} className="quick" layout>
             <div className="flex" style={{ marginBottom: 14, gap: 10, flexWrap: 'wrap' }}>
               <GroupIcon g={g} size={30} />
@@ -351,6 +366,15 @@ export default function Expenses() {
           </div>
         </div>
       </div>
+
+      <Modal open={undo} onClose={() => setUndo(false)}>
+        <h2>최근에 넣은 {lastBatch.length}건을 되돌릴까요?</h2>
+        <p>마지막으로 올린 계좌 내역에서 들어간 지출 {lastBatch.reduce((a, e) => a + e.amount, 0).toLocaleString()}원이 빠져요. 직접 기입한 지출과 고정비는 그대로예요. 같은 파일을 다시 올리면 언제든 다시 넣을 수 있어요.</p>
+        <div className="modal-actions">
+          <button className="btn ghost" onClick={() => setUndo(false)}>취소</button>
+          <button className="btn primary" onClick={() => { const b = lastBatch[0]?.bank?.batch; update((d) => { d.entries = d.entries.filter((e) => !b || e.bank?.batch !== b); }, `계좌 내역 ${lastBatch.length}건을 되돌렸어요`); setUndo(false); }}>되돌리기</button>
+        </div>
+      </Modal>
 
       <Modal open={!!confirmDel} onClose={() => setConfirmDel(null)}>
         {confirmDel && (

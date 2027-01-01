@@ -5,6 +5,7 @@ import { buildWorkbook, Built, SH, SETTINGS_LAYOUT } from './lib/workbook';
 import { Engine, rawOf, normalize } from './lib/engine';
 import { mergeLines, parseSalesWorkbook, ParseResult, dateToSerial, serialToIso, monthKeyOf } from './lib/data';
 import { exportWorkbook } from './lib/exporter';
+import { applyImport, Plan } from './lib/statement';
 import { migrateToV2, parseFixedKey, newFixed, baseAmount, ymOf } from './lib/fixed';
 
 declare global {
@@ -16,6 +17,7 @@ declare global {
       backup: (json: string, tag: string) => Promise<void>;
       saveFile: (name: string, data: ArrayBuffer, kind: 'xlsx' | 'json') => Promise<string | null>;
       openDataFolder: () => Promise<void>;
+      decryptOffice: (data: ArrayBuffer, password: string) => Promise<Uint8Array | null>;
       platform: string;
       version: () => Promise<string>;
       update: {
@@ -87,6 +89,7 @@ interface Ctx {
   months: number[];
   prepareImport: (f: File) => Promise<ParseResult & { replaced: number; fileName: string }>;
   commitImport: (pr: ParseResult & { fileName: string }) => Promise<void>;
+  commitStatement: (plans: Plan[], touched: Record<string, string>) => Promise<void>;
   update: (fn: (d: AppData) => void, msg?: string) => void;
   addEntry: (e: Omit<Entry, 'id'>) => void;
   editCell: (sheet: string, r: number, c: number, input: string) => string | null;
@@ -217,6 +220,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (last) setMonth(last);
     toast(`매출 ${pr.lines.length.toLocaleString()}건을 반영했어요`, 'ok', 'sparkle');
   }, [fullRebuild, toast]);
+
+  const commitStatement = useCallback(async (plans: Plan[], touched: Record<string, string>) => {
+    if (window.api) await window.api.backup(JSON.stringify(dataRef.current), 'before-statement');
+    const on = plans.filter((p) => p.on);
+    update((d) => { applyImport(d, plans, touched); }, `지출 ${on.length}건 · ${on.reduce((a, p) => a + p.amount, 0).toLocaleString()}원을 기입했어요`);
+    if (on.length) setMonth(Math.max(...on.map((p) => monthKeyOf(p.date))));
+  }, [update]);
 
   const addEntry = useCallback((e: Omit<Entry, 'id'>) => {
     update((d) => { d.entries.push({ ...e, id: uid() }); }, `${e.kind === '수입' ? '수입' : '지출'} ${e.amount.toLocaleString()}원을 기록했어요`);
@@ -370,8 +380,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<Ctx>(() => ({
     ready, computing, data, built: builtRef.current, eng: engRef.current, tick, month, setMonth,
-    months: builtRef.current?.months ?? [], prepareImport, commitImport, update, addEntry, editCell, exportXlsx, toasts, toast, sv,
-  }), [ready, computing, data, tick, month, prepareImport, commitImport, update, addEntry, editCell, exportXlsx, toasts, toast, sv]);
+    months: builtRef.current?.months ?? [], prepareImport, commitImport, commitStatement, update, addEntry, editCell, exportXlsx, toasts, toast, sv,
+  }), [ready, computing, data, tick, month, prepareImport, commitImport, commitStatement, update, addEntry, editCell, exportXlsx, toasts, toast, sv]);
 
   return <C.Provider value={value}>{children}</C.Provider>;
 }

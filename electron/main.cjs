@@ -48,6 +48,10 @@ ipcMain.handle('data:save', (_e, json) => { writeAtomic(DATA_FILE, json); });
 ipcMain.on('data:saveSync', (e, json) => { try { writeAtomic(DATA_FILE, json); } catch {} e.returnValue = true; });
 ipcMain.handle('data:backup', (_e, json, tag) => { writeAtomic(path.join(BACKUP_DIR, `${stamp()}_${tag}.json`), json); pruneBackups(); });
 ipcMain.handle('data:openFolder', () => shell.openPath(DATA_DIR));
+// 비밀번호 걸린 은행 엑셀 열기 — 비밀번호는 저장하지 않는다. 틀리면 null
+ipcMain.handle('office:decrypt', async (_e, data, password) => {
+  try { return await require('officecrypto-tool').decrypt(Buffer.from(data), { password }); } catch { return null; }
+});
 ipcMain.handle('file:save', async (e, name, data, kind) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const filters = kind === 'xlsx' ? [{ name: 'Excel 통합 문서', extensions: ['xlsx'] }] : [{ name: '정산 백업', extensions: ['json'] }];
@@ -93,6 +97,40 @@ ipcMain.handle('update:install', () => installUpdate());
 ipcMain.handle('update:get', () => ({ ...updateState, current: app.getVersion() }));
 ipcMain.handle('app:version', () => app.getVersion());
 
+/** 창을 확실히 앞으로 — 숨겨져 있어도, 최소화돼 있어도 */
+function reveal(win) {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.focus();
+}
+/**
+ * 'ready-to-show'(첫 화면 그리기)가 끝내 오지 않는 PC가 있다 → 창이 숨은 채로 남아 '안 열리는' 것처럼 보였다(v1.4.1까지).
+ * 1) 내용이 준비되면 신호가 없어도 보여주고 2) 그래도 화면이 안 그려지면 다시 그리게 하고 3) 마지막엔 그래픽 가속을 끄고 한 번만 다시 연다.
+ */
+function ensureShown(win) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const frozen = async () => {
+    if (win.isDestroyed() || !win.isVisible() || win.isMinimized()) return false;
+    const js = `new Promise((r) => { if (document.visibilityState !== 'visible') return r(false); requestAnimationFrame(() => r(false)); setTimeout(() => r(document.visibilityState === 'visible'), 1500); })`;
+    return win.webContents.executeJavaScript(js).catch(() => false);
+  };
+  setTimeout(() => reveal(win), 8000);
+  win.webContents.once('did-finish-load', async () => {
+    await wait(1500);
+    if (win.isDestroyed()) return;
+    if (!win.isVisible()) reveal(win);
+    await wait(1000);
+    if (!(await frozen())) return;
+    win.hide(); win.show(); win.webContents.invalidate();
+    await wait(800);
+    if (!(await frozen()) || process.argv.includes('--disable-gpu')) return;
+    try { await win.webContents.executeJavaScript('window.__flushSave && window.__flushSave()'); } catch { /* */ }
+    app.relaunch({ args: [...process.argv.slice(1), '--disable-gpu'] });
+    app.exit(0);
+  });
+}
+
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1440, height: 920, minWidth: 1100, minHeight: 700,
@@ -124,6 +162,7 @@ function createWindow() {
       }, Number(process.env.NE_SMOKE_WAIT2 || 1500));
     }, Number(process.env.NE_SMOKE_WAIT || 9000)));
   }
+  else ensureShown(win);
   // 외부 링크는 기본 브라우저로
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (ev, url) => { if (!url.startsWith('file:') && !url.startsWith('http://localhost')) ev.preventDefault(); });
@@ -135,7 +174,7 @@ Menu.setApplicationMenu(null);
 // 두 개를 동시에 띄우면 같은 데이터 파일을 서로 덮어쓸 수 있다 → 하나만
 if (!process.env.NE_SMOKE_SHOT && !app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.focus(); } });
+  app.on('second-instance', () => { reveal(mainWin); });
   app.whenReady().then(() => { createWindow(); setupUpdater(); });
 }
 app.on('window-all-closed', () => app.quit());

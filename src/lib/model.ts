@@ -52,6 +52,7 @@ export interface Entry {
   recurring: boolean;   // true = 고정비가 펼친 행 (직접 기입한 변동비는 false)
   memo: string;
   fixedId?: string;     // 고정비 규칙에서 펼쳐진 행이면 그 규칙 id (저장되지 않는다)
+  bank?: { key: string; batch: string };   // 계좌 내역에서 온 기록 — 같은 거래를 두 번 넣지 않고, 한 번에 되돌리기 위한 표시
 }
 
 /** 고정비 규칙 — 한 번 등록하면 시작 달부터 매달 자동으로 지출에 들어간다 */
@@ -87,6 +88,7 @@ export interface AppData {
   cardAssign: Record<string, string>;   // visitKey → 카드사
   entries: Entry[];               // 직접 기입한 변동비·수입
   fixed: FixedCost[];             // 고정비 규칙
+  payeeRules?: Record<string, string>;  // 계좌 내역 분류 기억: 받는 곳 → '대분류|항목' ('-' = 넣지 않음)
   settings: Settings;
   freeSheet: Record<string, string>;    // 'r,c' → raw 입력
 }

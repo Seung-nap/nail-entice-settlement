@@ -77,7 +77,7 @@ export const Stagger = ({ children, i = 0, className, style }: { children: React
     transition={{ duration: .3, ease: [.16, 1, .3, 1], delay: Math.min(i, 8) * .02 }}>{children}</motion.div>
 );
 
-export function Modal({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+export function Modal({ open, onClose, children, wide }: { open: boolean; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   useEffect(() => {
     if (!open) return;
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -87,7 +87,7 @@ export function Modal({ open, onClose, children }: { open: boolean; onClose: () 
     <AnimatePresence>
       {open && (
         <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-          <motion.div className="modal" initial={{ y: 30, scale: .96, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: 20, scale: .97, opacity: 0 }} transition={spring}>
+          <motion.div className={`modal ${wide ? 'wide' : ''}`} initial={{ y: 30, scale: .96, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: 20, scale: .97, opacity: 0 }} transition={spring}>
             {children}
           </motion.div>
         </motion.div>

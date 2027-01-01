@@ -13,6 +13,7 @@ import Services from './views/Services';
 import Payments from './views/Payments';
 import Expenses from './views/Expenses';
 import SheetView from './views/SheetView';
+import StatementImport from './views/StatementImport';
 import SettingsView from './views/SettingsView';
 
 const NAV = [
@@ -21,7 +22,7 @@ const NAV = [
   { id: 'customers', label: '고객', icon: 'people', title: '고객', sub: '누가 얼마나 자주, 얼마나 왔는지', month: true },
   { id: 'services', label: '시술', icon: 'polish', title: '시술', sub: '어떤 시술이 매출을 만드는지', month: true },
   { id: 'payments', label: '결제 · 수수료', icon: 'card', title: '결제 · 수수료', sub: '결제수단 · 카드사별 수수료 자동 계산', month: true },
-  { id: 'expenses', label: '지출 · 수입 기입', icon: 'wallet', title: '지출 · 수입 기입', sub: '분류를 열고 항목을 눌러 금액만 적으면 끝', month: true, noAll: true },
+  { id: 'expenses', label: '지출 · 수입 기입', icon: 'wallet', title: '지출 · 수입 기입', sub: '계좌 내역을 올리면 분류별로 한 번에 기입돼요', month: true, noAll: true },
   { id: 'sheet', label: '스프레드시트', icon: 'grid', title: '정산 스프레드시트', sub: '엑셀과 같은 시트 · 수식 — 고치면 바로 다시 계산돼요', month: false },
   { id: 'settings', label: '설정', icon: 'gear', title: '설정', sub: '수수료율 · 데이터 관리', month: false },
 ];
@@ -35,6 +36,7 @@ function Shell() {
   useEffect(() => setScrolled(false), [page]);
   const [drag, setDrag] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [stmt, setStmt] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const nav = NAV.find((n) => n.id === page)!;
@@ -42,8 +44,10 @@ function Shell() {
 
   const handleFile = useCallback(async (f: File | undefined) => {
     if (!f) return;
-    if (!/\.(xlsx|xlsm)$/i.test(f.name)) { toast('엑셀(.xlsx) 파일만 올릴 수 있어요', 'err'); return; }
-    try { setPending(await prepareImport(f)); } catch (e: any) { toast(e.message ?? '파일을 읽지 못했어요', 'err'); }
+    if (!/\.(xlsx|xlsm|xls|csv|pdf|html?)$/i.test(f.name)) { toast('엑셀(.xlsx · .xls · .csv)이나 PDF만 올릴 수 있어요', 'err'); return; }
+    // POS 매출 엑셀이 아니면 계좌 거래내역으로 본다 — 어느 버튼으로 올려도 알아서 구분한다
+    if (/\.(xlsx|xlsm)$/i.test(f.name)) try { setPending(await prepareImport(f)); return; } catch { /* 매출 엑셀이 아님 */ }
+    setStmt(f);
   }, [prepareImport, toast]);
 
   useEffect(() => {
@@ -104,7 +108,7 @@ function Shell() {
           )}
           <button className="btn primary side-btn" onClick={() => fileRef.current?.click()}><Icon name="upload" size={16} />매출 엑셀 올리기</button>
           <button className="btn ghost side-btn" onClick={exportXlsx} disabled={!hasData}><Icon name="download" size={16} />엑셀로 내보내기</button>
-          <input ref={fileRef} type="file" accept=".xlsx,.xlsm" hidden onChange={(e) => { handleFile(e.target.files?.[0]); e.target.value = ''; }} />
+          <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv,.pdf" hidden onChange={(e) => { handleFile(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
       </aside>
 
@@ -130,7 +134,7 @@ function Shell() {
                   {page === 'customers' && <Customers />}
                   {page === 'services' && <Services />}
                   {page === 'payments' && <Payments />}
-                  {page === 'expenses' && <Expenses />}
+                  {page === 'expenses' && <Expenses onStatement={handleFile} />}
                   {page === 'sheet' && <SheetView />}
                   {page === 'settings' && <SettingsView onUpload={() => fileRef.current?.click()} />}
                 </motion.div>
@@ -144,7 +148,7 @@ function Shell() {
           <motion.div className="drop-veil" initial={{ opacity: 0, scale: .98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .98 }}>
             <div>
               <motion.div animate={{ y: [0, -10, 0] }} transition={{ repeat: Infinity, duration: 1.4, ease: 'easeInOut' }} style={{ color: '#6B4A36' }}><Icon name="upload" size={56} stroke={1.5} /></motion.div>
-              <h3>여기에 놓으면 바로 정산해요</h3><p>POS에서 내려받은 매출 엑셀(.xlsx)</p>
+              <h3>여기에 놓으면 알아서 구분해요</h3><p>POS 매출 엑셀 → 정산 · 계좌 거래내역(엑셀·PDF) → 지출 자동 기입</p>
             </div>
           </motion.div>
         )}
@@ -169,6 +173,8 @@ function Shell() {
           </div>
         )}
       </Modal>
+
+      {stmt && <StatementImport file={stmt} onClose={() => setStmt(null)} onDone={() => { setStmt(null); setPage('expenses'); }} />}
 
       <AnimatePresence>
         {computing && (
@@ -203,7 +209,7 @@ function Welcome({ onPick, onExpense }: { onPick: () => void; onExpense: () => v
         <div className="steps">
           {[
             { i: 'upload', t: '1. 엑셀 올리기', d: '판매일시·고객·시술·결제수단이 담긴 POS 내보내기 파일' },
-            { i: 'wallet', t: '2. 지출 기입', d: '월세·재료비 등 분류를 눌러 금액만 적기' },
+            { i: 'wallet', t: '2. 지출 기입', d: '계좌 거래내역(엑셀·PDF)을 올리면 분류별로 자동 기입' },
             { i: 'download', t: '3. 엑셀로 받기', d: '모든 집계가 수식으로 살아있는 정산 파일' },
           ].map((s, k) => (
             <motion.div key={s.t} className="step" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: .15 + k * .07 }}>

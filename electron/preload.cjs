@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   saveSync: (json) => ipcRenderer.sendSync('data:saveSync', json),
   backup: (json, tag) => ipcRenderer.invoke('data:backup', json, tag),
   saveFile: (name, data, kind) => ipcRenderer.invoke('file:save', name, data, kind),
+  decryptOffice: (data, password) => ipcRenderer.invoke('office:decrypt', data, password),
   openDataFolder: () => ipcRenderer.invoke('data:openFolder'),
   platform: process.platform,
   version: () => ipcRenderer.invoke('app:version'),
